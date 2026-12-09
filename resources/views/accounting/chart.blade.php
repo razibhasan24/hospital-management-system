@@ -1,0 +1,2 @@
+@extends('layouts.app', ['title' => 'Chart of Accounts'])
+@section('content')<h3 class="mb-3">Chart of Accounts</h3><div class="card p-3"><table class="table"><thead><tr><th>Code</th><th>Account</th><th>Type</th><th>Balance</th></tr></thead><tbody>@foreach($accounts as $a)<tr><td>{{ $a->code }}</td><td>{{ $a->name }}</td><td>{{ $a->type }}</td><td>Tk. {{ number_format($a->balance,2) }}</td></tr>@endforeach</tbody></table>{{ $accounts->links() }}</div>@endsection

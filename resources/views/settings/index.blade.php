@@ -1,0 +1,4 @@
+@extends('layouts.app', ['title' => 'Settings'])
+@section('content')<h3 class="mb-3">Hospital Settings</h3>
+<div class="card p-4 mb-3"><form method="POST" action="{{ route('settings.update') }}">@csrf<div class="row g-2"><div class="col-md-4"><input name="key" class="form-control" placeholder="Setting key, e.g. hospital.name" required></div><div class="col-md-4"><input name="value" class="form-control" placeholder="Value"></div><div class="col-md-2"><input name="group_name" class="form-control" placeholder="Group" value="general"></div><div class="col-md-2"><button class="btn btn-primary w-100">Save</button></div></div></form></div>
+<div class="card p-3"><table class="table"><thead><tr><th>Key</th><th>Value</th><th>Group</th></tr></thead><tbody>@foreach($settings as $s)<tr><td>{{ $s->key }}</td><td>{{ $s->value }}</td><td>{{ $s->group_name }}</td></tr>@endforeach</tbody></table>{{ $settings->links() }}</div>@endsection
