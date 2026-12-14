@@ -6,14 +6,19 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration {
     public function up(): void
     {
-        Schema::table('users', function (Blueprint $t) {
-            if (!Schema::hasColumn('users','branch_id')) $t->foreignId('branch_id')->nullable()->after('id')->constrained()->nullOnDelete();
-            if (!Schema::hasColumn('users','phone')) $t->string('phone')->nullable()->after('email');
-            if (!Schema::hasColumn('users','designation')) $t->string('designation')->nullable()->after('phone');
-        });
+        // Create branches first because users.branch_id and many other tables reference it.
         Schema::create('branches', function (Blueprint $t) { $t->id(); $t->string('name'); $t->string('code')->unique(); $t->string('address')->nullable(); $t->string('phone')->nullable(); $t->string('email')->nullable(); $t->boolean('is_active')->default(true); $t->timestamps(); $t->softDeletes(); });
-        Schema::create('departments', function (Blueprint $t) { $t->id(); $t->foreignId('branch_id')->nullable()->constrained()->nullOnDelete(); $t->string('name'); $t->string('code')->nullable()->unique(); $t->text('description')->nullable(); $t->foreignId('head_doctor_id')->nullable()->constrained('doctors')->nullOnDelete(); $t->boolean('is_active')->default(true); $t->timestamps(); $t->softDeletes(); $t->index('branch_id'); });
+
+        // Add user profile fields only after the branches table exists.
+        Schema::table('users', function (Blueprint $t) {
+            if (!Schema::hasColumn('users', 'branch_id')) $t->foreignId('branch_id')->nullable()->after('id')->constrained('branches')->nullOnDelete();
+            if (!Schema::hasColumn('users', 'phone')) $t->string('phone')->nullable()->after('email');
+            if (!Schema::hasColumn('users', 'designation')) $t->string('designation')->nullable()->after('phone');
+        });
+        Schema::create('departments', function (Blueprint $t) { $t->id(); $t->foreignId('branch_id')->nullable()->constrained()->nullOnDelete(); $t->string('name'); $t->string('code')->nullable()->unique(); $t->text('description')->nullable(); $t->boolean('is_active')->default(true); $t->timestamps(); $t->softDeletes(); $t->index('branch_id'); });
         Schema::create('doctors', function (Blueprint $t) { $t->id(); $t->foreignId('branch_id')->nullable()->constrained()->nullOnDelete(); $t->foreignId('department_id')->nullable()->constrained()->nullOnDelete(); $t->foreignId('user_id')->nullable()->constrained()->nullOnDelete(); $t->string('name'); $t->string('email')->nullable(); $t->string('phone'); $t->string('qualification')->nullable(); $t->string('specialization'); $t->string('bmdc_registration')->nullable()->unique(); $t->decimal('consultation_fee',15,2)->default(0); $t->decimal('commission_percent',5,2)->default(0); $t->boolean('is_active')->default(true); $t->time('available_from')->nullable(); $t->time('available_to')->nullable(); $t->timestamps(); $t->softDeletes(); $t->index(['department_id','is_active']); });
+        // Resolve the departments/doctors circular reference after both tables exist.
+        Schema::table('departments', function (Blueprint $t) { $t->foreignId('head_doctor_id')->nullable()->constrained('doctors')->nullOnDelete(); });
         Schema::create('patients', function (Blueprint $t) { $t->id(); $t->foreignId('branch_id')->nullable()->constrained()->nullOnDelete(); $t->foreignId('department_id')->nullable()->constrained()->nullOnDelete(); $t->string('patient_id')->unique(); $t->string('name'); $t->enum('gender',['Male','Female','Other'])->default('Male'); $t->date('date_of_birth')->nullable(); $t->integer('age')->nullable(); $t->string('blood_group',5)->nullable(); $t->string('phone'); $t->string('email')->nullable(); $t->text('address')->nullable(); $t->string('nid_passport')->nullable(); $t->string('emergency_contact')->nullable(); $t->string('guardian_name')->nullable(); $t->text('medical_history')->nullable(); $t->text('allergies')->nullable(); $t->text('existing_diseases')->nullable(); $t->string('status')->default('Active'); $t->timestamps(); $t->softDeletes(); $t->index(['name','phone','patient_id']); });
         Schema::create('patient_documents', function (Blueprint $t) { $t->id(); $t->foreignId('patient_id')->constrained()->cascadeOnDelete(); $t->string('title'); $t->string('file_path')->nullable(); $t->string('document_type')->nullable(); $t->timestamps(); });
         Schema::create('appointments', function (Blueprint $t) { $t->id(); $t->foreignId('branch_id')->nullable()->constrained()->nullOnDelete(); $t->foreignId('patient_id')->constrained()->cascadeOnDelete(); $t->foreignId('doctor_id')->constrained()->cascadeOnDelete(); $t->foreignId('department_id')->nullable()->constrained()->nullOnDelete(); $t->date('appointment_date'); $t->time('appointment_time'); $t->string('token')->nullable()->unique(); $t->string('status')->default('Scheduled'); $t->string('payment_status')->default('Unpaid'); $t->decimal('consultation_fee',15,2)->default(0); $t->text('notes')->nullable(); $t->timestamps(); $t->index(['doctor_id','appointment_date','appointment_time']); $t->index(['patient_id','appointment_date']); });
@@ -49,6 +54,18 @@ return new class extends Migration {
     }
     public function down(): void
     {
+        // Remove cross-reference constraints before dropping their parent tables.
+        if (Schema::hasColumn('departments', 'head_doctor_id')) {
+            Schema::table('departments', function (Blueprint $t) { $t->dropForeign(['head_doctor_id']); });
+        }
+        // users is owned by Laravel's base migration; remove only fields added here.
+        if (Schema::hasColumn('users', 'branch_id')) {
+            Schema::table('users', function (Blueprint $t) { $t->dropForeign(['branch_id']); $t->dropColumn('branch_id'); });
+        }
+        foreach (['phone', 'designation'] as $column) {
+            if (Schema::hasColumn('users', $column)) Schema::table('users', function (Blueprint $t) use ($column) { $t->dropColumn($column); });
+        }
+
         $tables = ['system_settings','audit_logs','notifications','journal_entry_lines','journal_entries','accounting_voucher_entries','accounting_vouchers','chart_of_accounts','payrolls','attendances','employees','stock_movements','inventory_items','payments','invoice_items','invoices','lab_results','lab_requests','lab_tests','pharmacy_sales','medicine_batches','medicines','suppliers','prescriptions','bed_allocations','discharges','admissions','beds','wards','appointments','patient_documents','patients','doctors','departments','branches'];
         foreach ($tables as $tb) Schema::dropIfExists($tb);
     }
